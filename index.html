@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PIR-Guided Camera Tracker · ESP32 Build Log</title>
+  <meta name="description" content="A person-tracking camera built with an ESP32-CAM, PIR sensors, servos and custom 3D-printed parts." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- ============ NAV ============ -->
+  <header class="nav">
+    <a href="#top" class="nav__brand"><span class="nav__mark">⌖</span> CAM-TRACKER<span class="dim">/rev-A</span></a>
+    <nav class="nav__links">
+      <a href="#idea">Idea</a>
+      <a href="#system">System</a>
+      <a href="#specs">Specs</a>
+      <a href="#process">Process</a>
+      <a href="#cad">CAD</a>
+      <a href="#product">Product</a>
+      <a href="#review">Review</a>
+      <a href="#future">Future</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- ============ HERO ============ -->
+    <section class="hero">
+      <div class="hero__text">
+        <p class="label">PROJECT DOC · DWG NO. CT-001</p>
+        <h1>PIR-Guided<br /><span class="accent">Camera Tracker</span></h1>
+        <p class="lead">
+          A pan-tracking camera rig that keeps a person centered in frame. PIR motion sensors
+          tell an ESP32 where someone is; servos swing an ESP32-CAM to follow them.
+          Every mount and enclosure was designed in OnShape &amp; SolidWorks and 3D-printed.
+        </p>
+        <ul class="chips">
+          <li>ESP32-CAM</li>
+          <li>ESP32 DevKit</li>
+          <li>PIR ×<span class="tbd">TBD</span></li>
+          <li>Servo ×<span class="tbd">TBD</span></li>
+          <li>OnShape</li>
+          <li>SolidWorks</li>
+          <li>3D Printed</li>
+        </ul>
+      </div>
+      <figure class="frame frame--hero" data-img="images/hero-final-rig.jpg">
+        <figcaption>FIG. 01 — Assembled tracker</figcaption>
+      </figure>
+    </section>
+
+    <!-- ============ 01 IDEA ============ -->
+    <section id="idea" class="section reveal">
+      <div class="titleblock"><span>SHEET 01</span><h2>The Idea</h2></div>
+      <div class="split">
+        <div class="prose">
+          <p>
+            The goal was simple to state: point a camera at a person and keep them in the middle of the
+            shot without anyone touching it. Commercial auto-tracking cameras do this with computer vision,
+            but that needs more compute than a tiny microcontroller has to spare.
+          </p>
+          <p>
+            Instead, I split the problem in two. One board, an <strong>ESP32-CAM</strong>, does nothing but
+            capture video. A second board, an <strong>ESP32 DevKit</strong>, reads an array of
+            <strong>PIR motion sensors</strong>. Each sensor watches a slice of the room, so whichever one fires tells
+            the DevKit roughly where the person is. It then drives <strong>servo motors</strong> to rotate the camera toward them.
+          </p>
+          <p class="note">
+            ✎ <em>Add your own notes here: what inspired the project, what constraints you set (budget,
+            parts on hand, class requirement?) and what "success" meant at the start.</em>
+          </p>
+        </div>
+        <figure class="frame" data-img="images/early-sketch.jpg">
+          <figcaption>FIG. 02 — Early concept sketch</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- ============ 02 SYSTEM ============ -->
+    <section id="system" class="section reveal">
+      <div class="titleblock"><span>SHEET 02</span><h2>System Overview</h2></div>
+      <p class="prose narrow">
+        Two independent microcontrollers. The sensing and actuation loop runs entirely on the DevKit;
+        the camera module only captures and serves video.
+      </p>
+      <div class="diagram">
+        <svg viewBox="0 0 900 340" role="img" aria-label="Block diagram: PIR sensors feed the ESP32 DevKit, which drives servos that rotate the ESP32-CAM, which streams video over Wi-Fi.">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="#7fd8ff" />
+            </marker>
+          </defs>
+          <!-- PIR array -->
+          <g class="blk">
+            <rect x="20" y="40" width="190" height="120" rx="4" />
+            <text x="115" y="78" class="t-h">PIR ARRAY</text>
+            <text x="115" y="104" class="t-s">× TBD sensors</text>
+            <text x="115" y="126" class="t-s">digital HIGH on motion</text>
+          </g>
+          <!-- DevKit -->
+          <g class="blk blk--main">
+            <rect x="330" y="40" width="220" height="120" rx="4" />
+            <text x="440" y="78" class="t-h">ESP32 DEVKIT</text>
+            <text x="440" y="104" class="t-s">reads PIR states</text>
+            <text x="440" y="126" class="t-s">computes target angle</text>
+          </g>
+          <!-- Servos -->
+          <g class="blk">
+            <rect x="670" y="40" width="200" height="120" rx="4" />
+            <text x="770" y="78" class="t-h">SERVOS</text>
+            <text x="770" y="104" class="t-s">PWM · pan (± tilt)</text>
+            <text x="770" y="126" class="t-s">model TBD</text>
+          </g>
+          <!-- Camera -->
+          <g class="blk">
+            <rect x="670" y="220" width="200" height="100" rx="4" />
+            <text x="770" y="258" class="t-h">ESP32-CAM</text>
+            <text x="770" y="284" class="t-s">OV2640 · video stream</text>
+          </g>
+          <!-- Output -->
+          <g class="blk blk--ghost">
+            <rect x="330" y="220" width="220" height="100" rx="4" />
+            <text x="440" y="258" class="t-h">VIEWER</text>
+            <text x="440" y="284" class="t-s">browser / Wi-Fi stream</text>
+          </g>
+          <!-- Power -->
+          <g class="blk blk--ghost">
+            <rect x="20" y="220" width="190" height="100" rx="4" />
+            <text x="115" y="258" class="t-h">POWER</text>
+            <text x="115" y="284" class="t-s">5V supply · TBD</text>
+          </g>
+          <path class="wire" d="M210 100 H328" marker-end="url(#arrow)" />
+          <text x="270" y="90" class="t-w">GPIO in</text>
+          <path class="wire" d="M550 100 H668" marker-end="url(#arrow)" />
+          <text x="609" y="90" class="t-w">PWM</text>
+          <path class="wire" d="M770 160 V218" marker-end="url(#arrow)" />
+          <text x="810" y="194" class="t-w">rotates</text>
+          <path class="wire wire--dash" d="M670 270 H552" marker-end="url(#arrow)" />
+          <text x="611" y="260" class="t-w">Wi-Fi</text>
+          <path class="wire wire--dash" d="M210 270 H260 V130 H328" />
+          <path class="wire wire--dash" d="M260 270 V330 H770 V322" />
+        </svg>
+      </div>
+    </section>
+
+    <!-- ============ 03 SPECS ============ -->
+    <section id="specs" class="section reveal">
+      <div class="titleblock"><span>SHEET 03</span><h2>Specifications</h2></div>
+      <div class="table-wrap">
+        <table class="specs">
+          <thead><tr><th>Item</th><th>Part / Value</th><th>Qty</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td>Camera MCU</td><td>ESP32-CAM (AI-Thinker?)</td><td>1</td><td>OV2640 sensor, streams video</td></tr>
+            <tr><td>Control MCU</td><td>ESP32 DevKit</td><td>1</td><td>Reads PIRs, drives servos</td></tr>
+            <tr><td>Motion sensors</td><td>PIR (<span class="tbd">model TBD</span>)</td><td class="tbd">TBD</td><td>Detection angle / range TBD</td></tr>
+            <tr><td>Actuators</td><td>Servo (<span class="tbd">model TBD</span>)</td><td class="tbd">TBD</td><td>Pan range TBD°</td></tr>
+            <tr><td>Prototyping</td><td>Breadboard + jumpers</td><td>—</td><td>Housed inside printed enclosure</td></tr>
+            <tr><td>Power</td><td class="tbd">TBD</td><td>—</td><td>Servo current draw considerations</td></tr>
+            <tr><td>CAD</td><td>OnShape, SolidWorks</td><td>—</td><td>Parts listed in Sheet 05</td></tr>
+            <tr><td>Fabrication</td><td>FDM 3D printing</td><td>—</td><td>Material / layer height / infill TBD</td></tr>
+            <tr><td>Firmware</td><td>Arduino IDE? <span class="tbd">TBD</span></td><td>—</td><td>C++ on both boards</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ============ 04 PROCESS ============ -->
+    <section id="process" class="section reveal">
+      <div class="titleblock"><span>SHEET 04</span><h2>Build Process</h2></div>
+      <ol class="timeline">
+        <li class="step">
+          <div class="step__meta"><span class="step__n">01</span><span class="step__date">DATE TBD</span></div>
+          <div class="step__body">
+            <h3>Concept &amp; parts selection</h3>
+            <p>Decided on a two-board architecture and PIR-based sensing to avoid running vision on the microcontroller.</p>
+          </div>
+          <figure class="frame frame--sm" data-img="images/process-01-parts.jpg"><figcaption>Parts laid out</figcaption></figure>
+        </li>
+        <li class="step">
+          <div class="step__meta"><span class="step__n">02</span><span class="step__date">DATE TBD</span></div>
+          <div class="step__body">
+            <h3>Breadboard prototype</h3>
+            <p>Wired PIRs and servos to the DevKit and verified each sensor triggered the right servo position before designing any housing.</p>
+          </div>
+          <figure class="frame frame--sm" data-img="images/process-02-breadboard.jpg"><figcaption>First breadboard test</figcaption></figure>
+        </li>
+        <li class="step">
+          <div class="step__meta"><span class="step__n">03</span><span class="step__date">DATE TBD</span></div>
+          <div class="step__body">
+            <h3>CAD in OnShape &amp; SolidWorks</h3>
+            <p>Modeled sensor housings, the servo/camera mount, and an electronics enclosure sized around the ESP32s and breadboard.</p>
+          </div>
+          <figure class="frame frame--sm" data-img="images/process-03-cad.png"><figcaption>CAD assembly</figcaption></figure>
+        </li>
+        <li class="step">
+          <div class="step__meta"><span class="step__n">04</span><span class="step__date">DATE TBD</span></div>
+          <div class="step__body">
+            <h3>Printing &amp; fit checks</h3>
+            <p>Printed parts, checked tolerances on the servo horns and board standoffs, and iterated where things didn't fit.</p>
+          </div>
+          <figure class="frame frame--sm" data-img="images/process-04-printing.jpg"><figcaption>Parts on the print bed</figcaption></figure>
+        </li>
+        <li class="step">
+          <div class="step__meta"><span class="step__n">05</span><span class="step__date">DATE TBD</span></div>
+          <div class="step__body">
+            <h3>Firmware</h3>
+            <p>Camera board: Wi-Fi video stream. Control board: poll PIRs → choose target angle → step servos toward it.</p>
+          </div>
+          <figure class="frame frame--sm" data-img="images/process-05-code.png"><figcaption>Firmware / serial output</figcaption></figure>
+        </li>
+        <li class="step">
+          <div class="step__meta"><span class="step__n">06</span><span class="step__date">DATE TBD</span></div>
+          <div class="step__body">
+            <h3>Integration &amp; testing</h3>
+            <p>Mounted everything into the printed housings and tested tracking by walking across the room.</p>
+          </div>
+          <figure class="frame frame--sm" data-img="images/process-06-testing.jpg"><figcaption>Walk-across test</figcaption></figure>
+        </li>
+      </ol>
+    </section>
+
+    <!-- ============ 05 CAD ============ -->
+    <section id="cad" class="section reveal">
+      <div class="titleblock"><span>SHEET 05</span><h2>CAD &amp; 3D-Printed Parts</h2></div>
+      <p class="prose narrow">Click any part to enlarge.</p>
+      <div class="gallery">
+        <figure class="frame" data-img="images/cad-pir-housing.png" data-zoom><figcaption>P-01 · PIR sensor housing</figcaption></figure>
+        <figure class="frame" data-img="images/cad-servo-mount.png" data-zoom><figcaption>P-02 · Servo / pan mount</figcaption></figure>
+        <figure class="frame" data-img="images/cad-camera-bracket.png" data-zoom><figcaption>P-03 · ESP32-CAM bracket</figcaption></figure>
+        <figure class="frame" data-img="images/cad-electronics-enclosure.png" data-zoom><figcaption>P-04 · Electronics enclosure</figcaption></figure>
+        <figure class="frame" data-img="images/print-parts-1.jpg" data-zoom><figcaption>Printed parts — batch 1</figcaption></figure>
+        <figure class="frame" data-img="images/print-parts-2.jpg" data-zoom><figcaption>Printed parts — revision</figcaption></figure>
+      </div>
+    </section>
+
+    <!-- ============ 06 PRODUCT ============ -->
+    <section id="product" class="section reveal">
+      <div class="titleblock"><span>SHEET 06</span><h2>The Final Product</h2></div>
+      <div class="split split--wide">
+        <figure class="frame frame--video" data-img="images/final-product.jpg">
+          <figcaption>FIG. 03 — Tracker in action (photo or video)</figcaption>
+        </figure>
+        <div class="demo">
+          <div class="demo__head">
+            <span class="label">SIM · HOW IT TRACKS</span>
+            <span class="demo__hint">move your cursor over the room</span>
+          </div>
+          <canvas id="trackSim" width="520" height="360" aria-label="Simulation of PIR sensors detecting a person and a servo rotating the camera toward them"></canvas>
+          <div class="demo__readout">
+            <div>PIR <span id="pirState">-----</span></div>
+            <div>SERVO <span id="servoAngle">90°</span></div>
+            <div>TARGET <span id="targetAngle">90°</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 07 REVIEW ============ -->
+    <section id="review" class="section reveal">
+      <div class="titleblock"><span>SHEET 07</span><h2>What Worked / What Didn't</h2></div>
+      <div class="review">
+        <div class="card card--ok">
+          <h3><span class="ico">✓</span> Worked</h3>
+          <ul>
+            <li>Splitting camera and control onto two ESP32s kept each program simple.</li>
+            <li>PIR zones gave a cheap, low-compute way to estimate where someone was.</li>
+            <li>Custom printed housings made the rig self-contained and repeatable.</li>
+            <li class="tbd-li">Add more…</li>
+          </ul>
+        </div>
+        <div class="card card--bad">
+          <h3><span class="ico">✕</span> Didn't (or not yet)</h3>
+          <ul>
+            <li>PIRs are binary and slow to reset, so tracking is coarse and laggy.</li>
+            <li>A stationary person stops triggering PIRs, so the camera loses them.</li>
+            <li>Servo jitter / power dips when servos and ESP32s share a supply.</li>
+            <li class="tbd-li">Add more… (print tolerances? wiring in tight spaces?)</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 08 FUTURE ============ -->
+    <section id="future" class="section reveal">
+      <div class="titleblock"><span>SHEET 08</span><h2>Hopes for the Future</h2></div>
+      <div class="future">
+        <div class="fcard"><span class="fcard__n">R-01</span><h3>Vision-assisted tracking</h3><p>Use the ESP32-CAM frames (or offload to a PC) for face/person detection, with PIRs as a coarse first pass.</p></div>
+        <div class="fcard"><span class="fcard__n">R-02</span><h3>Smoother motion</h3><p>Replace jump-to-zone moves with eased or PID-controlled servo motion.</p></div>
+        <div class="fcard"><span class="fcard__n">R-03</span><h3>Better sensing</h3><p>More, narrower PIR zones or mmWave radar to detect people standing still.</p></div>
+        <div class="fcard"><span class="fcard__n">R-04</span><h3>Enclosure rev-B</h3><p>Custom PCB instead of a breadboard, cleaner cable routing, smaller footprint.</p></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div>Designed &amp; built by <strong>Marqus</strong></div>
+    <div class="dim">ESP32 · PIR · Servos · OnShape · SolidWorks · 3D printing</div>
+    <div><a href="#" id="repoLink">GitHub ↗</a></div>
+  </footer>
+
+  <!-- Lightbox -->
+  <div class="lightbox" id="lightbox" hidden>
+    <button class="lightbox__close" aria-label="Close">✕</button>
+    <div class="lightbox__content"></div>
+  </div>
+
+  <script src="js/main.js"></script>
+</body>
+</html>
