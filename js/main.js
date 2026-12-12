@@ -5,28 +5,43 @@
 /* ---------- Image frames ----------
    Every <figure class="frame" data-img="images/xyz.jpg"> shows a labeled
    placeholder. If that file exists in /images, it is swapped in automatically.
-   So to add a photo: just save it with the filename shown on the placeholder. */
-document.querySelectorAll(".frame[data-img]").forEach((frame) => {
+   So to add a photo: just save it with the filename shown on the placeholder.
+   data-video="images/xyz.mp4" works the same way for videos. */
+document.querySelectorAll(".frame[data-img], .frame[data-video]").forEach((frame) => {
   ["tl", "tr", "bl", "br"].forEach((c) => {
     const s = document.createElement("span");
     s.className = `corner ${c}`;
     frame.appendChild(s);
   });
 
-  const src = frame.dataset.img;
+  const isVideo = !!frame.dataset.video;
+  const src = frame.dataset.video || frame.dataset.img;
+  const caption = frame.querySelector("figcaption")?.textContent ?? "";
   const ph = document.createElement("div");
   ph.className = "ph";
-  ph.textContent = `[ IMG: ${src.split("/").pop()} ]`;
+  ph.textContent = `[ ${isVideo ? "VIDEO" : "IMG"}: ${src.split("/").pop()} ]`;
   frame.prepend(ph);
 
-  const img = new Image();
-  img.alt = frame.querySelector("figcaption")?.textContent ?? "";
-  img.onload = () => {
+  const show = (el) => {
     ph.remove();
-    frame.prepend(img);
+    frame.prepend(el);
     frame.classList.add("has-img");
+    if (isVideo) frame.classList.add("has-video");
   };
-  img.src = src;
+
+  if (isVideo) {
+    const vid = document.createElement("video");
+    Object.assign(vid, { controls: true, muted: true, playsInline: true, preload: "metadata" });
+    if ("autoplay" in frame.dataset) Object.assign(vid, { autoplay: true, loop: true });
+    vid.setAttribute("aria-label", caption);
+    vid.addEventListener("loadedmetadata", () => show(vid), { once: true });
+    vid.src = `${src}#t=0.1`;   // #t shows the first frame instead of a black box
+  } else {
+    const img = new Image();
+    img.alt = caption;
+    img.onload = () => show(img);
+    img.src = src;
+  }
 });
 
 /* ---------- Lightbox ---------- */
@@ -63,10 +78,11 @@ const navObs = new IntersectionObserver((entries) => {
 document.querySelectorAll("section[id]").forEach((s) => navObs.observe(s));
 
 /* ---------- Tracking simulation ----------
-   Top-down view. N PIR sensors each cover an angular slice. A PIR only fires
+   Top-down view. Three PIR sensors each cover one zone. A PIR only fires
    while the person is MOVING, and holds HIGH for a short time afterward
-   (just like real PIRs). The servo steps toward the center of the active
-   zone(s) at a limited speed. */
+   (just like real PIRs). Each zone maps to ONE fixed servo position.
+   The first sensor to fire "owns" the servo until its signal drops;
+   other sensors are ignored until then (matches the final firmware). */
 (() => {
   const canvas = document.getElementById("trackSim");
   if (!canvas) return;
@@ -74,7 +90,7 @@ document.querySelectorAll("section[id]").forEach((s) => navObs.observe(s));
   const W = canvas.width, H = canvas.height;
 
   // ---- tweak these to match your real build ----
-  const PIR_COUNT = 3;        // number of PIR sensors
+  const PIR_COUNT = 3;        // number of PIR sensors / camera positions
   const SWEEP_MIN = 20;       // degrees covered by the PIR array
   const SWEEP_MAX = 160;
   const PIR_HOLD = 0.9;       // seconds a PIR stays HIGH after motion
@@ -86,13 +102,15 @@ document.querySelectorAll("section[id]").forEach((s) => navObs.observe(s));
   const cam = { x: W / 2, y: H - 22 };
   const zoneW = (SWEEP_MAX - SWEEP_MIN) / PIR_COUNT;
   const pir = new Array(PIR_COUNT).fill(0);   // remaining hold time
-  let servo = 90, target = 90;
+  let servo = 90, target = 90, owner = null;   // owner = index of PIR in control
+  const posOf = (i) => SWEEP_MIN + zoneW * (i + 0.5);   // fixed servo angle for zone i
+  const nameOf = (i) => `PIR ${PIR_COUNT - i}`;          // i runs right→left; PIR 1 = left
   let person = { x: W / 2, y: 120 }, prev = { ...person };
   let mouse = null, t = 0, last = performance.now();
 
   const elPir = document.getElementById("pirState");
   const elServo = document.getElementById("servoAngle");
-  const elTarget = document.getElementById("targetAngle");
+  const elOwner = document.getElementById("owner");
 
   const toCanvas = (e) => {
     const r = canvas.getBoundingClientRect();
@@ -132,18 +150,21 @@ document.querySelectorAll("section[id]").forEach((s) => navObs.observe(s));
       if (inZone && speed > 20) pir[i] = PIR_HOLD;
       else pir[i] = Math.max(0, pir[i] - dt);
     }
-    const active = pir.map((h, i) => (h > 0 ? i : -1)).filter((i) => i >= 0);
-    if (active.length) {
-      // zones are numbered right→left, so zone i center angle:
-      target = active.reduce((s, i) => s + SWEEP_MIN + zoneW * (i + 0.5), 0) / active.length;
+    // ownership: release when the owner's signal drops, then the most recent trigger takes over
+    if (owner !== null && pir[owner] <= 0) owner = null;
+    if (owner === null) {
+      let best = -1;
+      pir.forEach((h, i) => { if (h > 0 && (best < 0 || h > pir[best])) best = i; });
+      if (best >= 0) owner = best;
     }
+    if (owner !== null) target = posOf(owner);
     const diff = target - servo;
     servo += Math.sign(diff) * Math.min(Math.abs(diff), SERVO_SPEED * dt);
 
     draw(pAng, pDist);
     elPir.textContent = [...pir].reverse().map((h) => (h > 0 ? "1" : "0")).join(" ");
     elServo.textContent = `${servo.toFixed(0)}°`;
-    elTarget.textContent = `${target.toFixed(0)}°`;
+    elOwner.textContent = owner === null ? "—" : nameOf(owner);
     requestAnimationFrame(step);
   }
 
@@ -169,7 +190,17 @@ document.querySelectorAll("section[id]").forEach((s) => navObs.observe(s));
       ctx.fillStyle = pir[i] > 0 ? "#ffd166" : "#7f9fbd";
       ctx.font = "12px 'IBM Plex Mono', monospace";
       ctx.textAlign = "center";
-      ctx.fillText(`PIR ${PIR_COUNT - i}`, cam.x + Math.cos(mid) * (RANGE + 0) * 0.86, cam.y - Math.sin(mid) * RANGE * 0.86);
+      ctx.fillText(i === owner ? `${nameOf(i)} ★` : nameOf(i), cam.x + Math.cos(mid) * (RANGE + 0) * 0.86, cam.y - Math.sin(mid) * RANGE * 0.86);
+    }
+
+    // fixed camera positions (one per zone)
+    for (let i = 0; i < PIR_COUNT; i++) {
+      const a = rad(posOf(i));
+      ctx.beginPath();
+      ctx.moveTo(cam.x + Math.cos(a) * 34, cam.y - Math.sin(a) * 34);
+      ctx.lineTo(cam.x + Math.cos(a) * 46, cam.y - Math.sin(a) * 46);
+      ctx.strokeStyle = i === owner ? "#ffd166" : "rgba(127,216,255,0.6)";
+      ctx.lineWidth = 3; ctx.stroke(); ctx.lineWidth = 1;
     }
 
     // camera FOV cone
