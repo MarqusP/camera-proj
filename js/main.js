@@ -32,9 +32,14 @@ document.querySelectorAll(".frame[data-img], .frame[data-video]").forEach((frame
   if (isVideo) {
     const vid = document.createElement("video");
     Object.assign(vid, { controls: true, muted: true, playsInline: true, preload: "metadata" });
-    if ("autoplay" in frame.dataset) Object.assign(vid, { autoplay: true, loop: true });
+    vid.setAttribute("muted", "");
+    if ("autoplay" in frame.dataset) vid.loop = true;
     vid.setAttribute("aria-label", caption);
-    vid.addEventListener("loadedmetadata", () => show(vid), { once: true });
+    vid.addEventListener("loadedmetadata", () => {
+      show(vid);
+      if (frame.dataset.annotate) setupAnnotated(frame, vid);
+      if ("autoplay" in frame.dataset) playWhenVisible(frame, vid);
+    }, { once: true });
     vid.src = `${src}#t=0.1`;   // #t shows the first frame instead of a black box
   } else {
     const img = new Image();
@@ -43,6 +48,168 @@ document.querySelectorAll(".frame[data-img], .frame[data-video]").forEach((frame
     img.src = src;
   }
 });
+
+/* ---------- Annotated videos ----------
+   Freezes the video at each step in js/annotations.js, draws highlight
+   boxes over the frame, explains the moment in a panel below, then resumes. */
+function setupAnnotated(frame, vid) {
+  const steps = (window.ANNOTATIONS || {})[frame.dataset.annotate];
+  if (!steps || !steps.length) return;
+
+  const layer = document.createElement("div");
+  layer.className = "annot-layer";
+  frame.appendChild(layer);
+
+  const panel = document.createElement("div");
+  panel.className = "annot-panel";
+  panel.innerHTML = `
+    <div class="annot-panel__top">
+      <span class="annot-step label"></span>
+      <button type="button" class="annot-toggle" aria-pressed="true">Annotations: on</button>
+    </div>
+    <h4 class="annot-title"></h4>
+    <p class="annot-text"></p>
+    <div class="annot-panel__bottom">
+      <div class="annot-dots"></div>
+      <button type="button" class="annot-next">Continue ▶</button>
+    </div>
+    <div class="annot-progress"><i></i></div>`;
+  frame.after(panel);
+
+  const $ = (sel) => panel.querySelector(sel);
+  const dots = steps.map((_, i) => {
+    const d = document.createElement("button");
+    d.type = "button";
+    d.className = "annot-dot";
+    d.setAttribute("aria-label", `Jump to step ${i + 1}`);
+    d.addEventListener("click", () => freeze(i));
+    $(".annot-dots").appendChild(d);
+    return d;
+  });
+
+  let enabled = true, next = 0, frozen = -1, timer = null, lastT = 0;
+
+  const idle = () => {
+    $(".annot-step").textContent = `ANNOTATED VIDEO · ${steps.length} STEPS`;
+    $(".annot-title").textContent = enabled ? "Press play: it pauses to explain" : "Annotations off";
+    $(".annot-text").textContent = enabled
+      ? "The video freezes at key moments, highlights what's happening, and explains the technology behind it."
+      : "Watching uninterrupted. Turn annotations back on to see the freeze frames.";
+    $(".annot-next").hidden = true;
+    dots.forEach((d) => d.classList.remove("on"));
+  };
+
+  const draw = (step) => {
+    layer.innerHTML = '<span class="annot-stamp">❚❚ FREEZE FRAME</span>';
+    step.boxes.forEach((b) => {
+      const el = document.createElement("div");
+      el.className = `annot-box${b.kind === "motion" ? " annot-box--motion" : ""}`;
+      Object.assign(el.style, { left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` });
+      if (b.label) {
+        const tag = document.createElement("span");
+        tag.textContent = b.label;
+        if (b.labelBelow) tag.classList.add("below");
+        el.appendChild(tag);
+      }
+      layer.appendChild(el);
+    });
+  };
+
+  const startTimer = () => {
+    clearTimeout(timer);
+    const step = steps[frozen];
+    const bar = $(".annot-progress i");
+    bar.style.transition = "none"; bar.style.width = "0%";
+    void bar.offsetWidth;
+    bar.style.transition = `width ${step.hold}s linear`; bar.style.width = "100%";
+    timer = setTimeout(resume, step.hold * 1000);
+  };
+
+  function freeze(i) {
+    const step = steps[i];
+    frozen = i;
+    next = i + 1;
+    vid.pause();
+    vid.currentTime = step.t;
+    lastT = step.t;
+    draw(step);
+    frame.classList.add("is-frozen");
+    $(".annot-step").textContent = `STEP ${i + 1} / ${steps.length}`;
+    $(".annot-title").textContent = step.title;
+    $(".annot-text").textContent = step.text;
+    $(".annot-next").hidden = false;
+    dots.forEach((d, j) => d.classList.toggle("on", j === i));
+    startTimer();
+  }
+
+  const unfreeze = () => {
+    clearTimeout(timer);
+    frozen = -1;
+    layer.innerHTML = "";
+    frame.classList.remove("is-frozen");
+    $(".annot-progress i").style.transition = "none";
+    $(".annot-progress i").style.width = "0%";
+  };
+
+  function resume() {
+    unfreeze();
+    vid.play().catch(() => {});
+  }
+
+  // watch playback closely (timeupdate is too coarse for exact freeze frames)
+  const tick = () => {
+    const t = vid.currentTime;
+    if (t < lastT - 0.5) {            // looped or seeked back
+      next = steps.findIndex((s) => s.t > t + 0.05);
+      if (next < 0) next = steps.length;
+    }
+    lastT = t;
+    if (enabled && frozen < 0 && !vid.paused && next < steps.length && t >= steps[next].t) freeze(next);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+
+  vid.addEventListener("play", () => { if (frozen >= 0) unfreeze(); });
+  vid.addEventListener("seeked", () => {
+    if (frozen >= 0) return;
+    const t = vid.currentTime;
+    next = steps.findIndex((s) => s.t > t + 0.05);
+    if (next < 0) next = steps.length;
+    lastT = t;
+  });
+  vid.addEventListener("ended", () => { next = 0; idle(); });
+
+  $(".annot-next").addEventListener("click", resume);
+  $(".annot-toggle").addEventListener("click", (e) => {
+    enabled = !enabled;
+    e.currentTarget.textContent = `Annotations: ${enabled ? "on" : "off"}`;
+    e.currentTarget.setAttribute("aria-pressed", String(enabled));
+    if (!enabled && frozen >= 0) resume();
+    idle();
+  });
+
+  // pause the countdown while the video is off screen
+  frame._annot = {
+    hidden: () => clearTimeout(timer),
+    shown: () => { if (frozen >= 0) startTimer(); },
+    isFrozen: () => frozen >= 0,
+  };
+
+  idle();
+}
+
+function playWhenVisible(frame, vid) {
+  new IntersectionObserver(([e]) => {
+    const a = frame._annot;
+    if (e.isIntersecting) {
+      if (a && a.isFrozen()) a.shown();
+      else vid.play().catch(() => {});
+    } else {
+      if (a) a.hidden();
+      if (!vid.paused) vid.pause();
+    }
+  }, { threshold: 0.5 }).observe(frame);
+}
 
 /* ---------- Lightbox ---------- */
 const lightbox = document.getElementById("lightbox");

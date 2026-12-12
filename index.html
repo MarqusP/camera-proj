@@ -230,13 +230,15 @@
           </div>
           <figure class="frame frame--sm" data-img="images/process-05-code.png"><figcaption>Firmware / serial output</figcaption></figure>
         </li>
-        <li class="step">
+        <li class="step step--video">
           <div class="step__meta"><span class="step__n">06</span><span class="step__date">DATE TBD</span></div>
           <div class="step__body">
             <h3>Integration &amp; testing</h3>
             <p>Mounted everything into the printed housings and tested by walking across the room.</p>
           </div>
-          <figure class="frame frame--portrait" data-video="images/process-06-testing.mp4"><figcaption>Live test (video)</figcaption></figure>
+          <div class="media-col media-col--row">
+            <figure class="frame frame--portrait" data-video="images/process-06-testing.mp4" data-annotate="testing"><figcaption>Live test (video)</figcaption></figure>
+          </div>
         </li>
       </ol>
     </section>
@@ -259,9 +261,11 @@
     <section id="product" class="section reveal">
       <div class="titleblock"><span>SHEET 06</span><h2>The Final Product</h2></div>
       <div class="split split--product">
-        <figure class="frame frame--portrait" data-video="images/final-product.mp4" data-autoplay>
-          <figcaption>FIG. 03 — The tracker following motion</figcaption>
-        </figure>
+        <div class="media-col">
+          <figure class="frame frame--portrait" data-video="images/final-product.mp4" data-annotate="final" data-autoplay>
+            <figcaption>FIG. 03 — The tracker following motion</figcaption>
+          </figure>
+        </div>
         <div class="demo">
           <div class="demo__head">
             <span class="label">SIM · HOW IT TRACKS</span>
@@ -333,6 +337,7 @@
     <div class="lightbox__content"></div>
   </div>
 
+  <script src="js/annotations.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

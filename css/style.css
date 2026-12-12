@@ -420,3 +420,71 @@ main { max-width: var(--maxw); margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5re
   .split--product .frame--portrait { max-width: 360px; width: 100%; margin: 0 auto; }
 }
 @media (max-width: 640px) { .gallery__feature { grid-column: auto; grid-row: auto; aspect-ratio: 4 / 3; } }
+
+/* ===== v4: annotated videos ===== */
+.media-col { display: flex; flex-direction: column; min-width: 0; }
+.step .media-col { width: 100%; max-width: 300px; }
+.step .media-col .frame--portrait { max-width: none; }
+
+.annot-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.frame.is-frozen .annot-layer { background: rgba(4, 14, 28, 0.35); }
+.frame.is-frozen video { filter: saturate(0.6) contrast(1.05); }
+.annot-stamp {
+  position: absolute; top: 2.6rem; right: 0.6rem;
+  font-family: var(--mono); font-size: 0.66rem; letter-spacing: 0.12em;
+  color: var(--bg); background: var(--cyan); padding: 0.2rem 0.45rem;
+  animation: blink 1.2s steps(2, start) infinite;
+}
+@keyframes blink { to { visibility: hidden; } }
+.annot-box {
+  position: absolute;
+  border: 2px solid var(--cyan);
+  box-shadow: 0 0 0 1px rgba(4, 14, 28, 0.6), 0 0 18px rgba(127, 216, 255, 0.55), inset 0 0 18px rgba(127, 216, 255, 0.25);
+  animation: boxIn 0.45s ease-out both, pulse 1.6s ease-in-out 0.45s infinite;
+}
+.annot-box--motion { border-color: var(--tbd); box-shadow: 0 0 0 1px rgba(4, 14, 28, 0.6), 0 0 18px rgba(255, 209, 102, 0.55), inset 0 0 18px rgba(255, 209, 102, 0.2); }
+.annot-box span {
+  position: absolute; left: -2px; bottom: 100%;
+  font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.06em; text-transform: uppercase;
+  white-space: nowrap; padding: 0.15rem 0.4rem;
+  background: var(--cyan); color: var(--bg);
+}
+.annot-box span.below { bottom: auto; top: 100%; }
+.annot-box--motion span { background: var(--tbd); top: -2px; bottom: auto; }
+@keyframes boxIn { from { opacity: 0; transform: scale(1.25); } to { opacity: 1; transform: none; } }
+@keyframes pulse { 50% { filter: brightness(1.4); } }
+
+.annot-panel {
+  position: relative;
+  border: 1px solid var(--line); border-top: 0;
+  background: var(--panel);
+  padding: 0.85rem 1rem 1.1rem;
+  min-height: 11.5rem;
+}
+.annot-panel__top { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; margin-bottom: 0.45rem; }
+.annot-title { margin: 0 0 0.35rem; color: var(--white); font-size: 1rem; }
+.annot-text { margin: 0; font-size: 0.86rem; line-height: 1.55; }
+.annot-panel__bottom { display: flex; justify-content: space-between; align-items: center; margin-top: 0.8rem; gap: 0.6rem; }
+.annot-dots { display: flex; gap: 0.4rem; }
+.annot-dot { width: 10px; height: 10px; padding: 0; border: 1px solid var(--cyan); background: transparent; cursor: pointer; }
+.annot-dot.on, .annot-dot:hover { background: var(--cyan); }
+.annot-toggle, .annot-next {
+  font-family: var(--mono); font-size: 0.66rem; letter-spacing: 0.06em;
+  color: var(--cyan); background: transparent; border: 1px solid var(--line);
+  padding: 0.3rem 0.55rem; cursor: pointer; white-space: nowrap;
+}
+.annot-next { color: var(--bg); background: var(--cyan); }
+.annot-toggle:hover { color: var(--white); border-color: var(--cyan); }
+.annot-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--line-faint); }
+.annot-progress i { display: block; height: 100%; width: 0; background: var(--cyan); }
+@media (prefers-reduced-motion: reduce) { .annot-box, .annot-stamp { animation: none; } }
+.step--video { grid-template-columns: 48px 1fr; }
+.step--video .media-col { grid-column: 2; max-width: 720px; }
+.media-col--row { flex-direction: row; }
+.media-col--row .frame--portrait { flex: 0 0 280px; }
+.media-col--row .annot-panel { flex: 1; border-top: 1px solid var(--line); border-left: 0; }
+@media (max-width: 640px) {
+  .media-col--row { flex-direction: column; }
+  .media-col--row .frame--portrait { flex: none; width: 100%; max-width: 320px; }
+  .media-col--row .annot-panel { border-left: 1px solid var(--line); border-top: 0; }
+}
