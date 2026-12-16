@@ -244,34 +244,50 @@ const navObs = new IntersectionObserver((entries) => {
 }, { rootMargin: "-45% 0px -50% 0px" });
 document.querySelectorAll("section[id]").forEach((s) => navObs.observe(s));
 
+/* ---------- "View original" buttons → lightbox ---------- */
+document.querySelectorAll("[data-open]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const fig = document.createElement("figure");
+    fig.className = "frame frame--contain has-img lightbox__img";
+    const img = new Image();
+    img.src = btn.dataset.open;
+    img.alt = btn.textContent;
+    fig.appendChild(img);
+    lbContent.appendChild(fig);
+    lightbox.hidden = false;
+  });
+});
+
 /* ---------- Tracking simulation ----------
-   Top-down view. Three PIR sensors each cover one zone. A PIR only fires
-   while the person is MOVING, and holds HIGH for a short time afterward
-   (just like real PIRs). Each zone maps to ONE fixed servo position.
-   The first sensor to fire "owns" the servo until its signal drops;
-   other sensors are ignored until then (matches the final firmware). */
+   Top-down view that follows the rules of our firmware (Sheet 06):
+   - three PIRs, each covering one 60° region and mapped to one preset
+     servo angle (Sensor 1 → 0°, Sensor 2 → 120°, Sensor 3 → 60°)
+   - a PIR only fires while the person is MOVING and stays HIGH briefly
+   - the first sensor to fire "owns" the servo; when its motion stops,
+     control hands off to the first other active sensor, in code order
+   - servo speed is the MG996R's ~0.13 s per 60° */
 (() => {
   const canvas = document.getElementById("trackSim");
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   const W = canvas.width, H = canvas.height;
 
-  // ---- tweak these to match your real build ----
-  const PIR_COUNT = 3;        // number of PIR sensors / camera positions
-  const SWEEP_MIN = 20;       // degrees covered by the PIR array
-  const SWEEP_MAX = 160;
-  const PIR_HOLD = 0.9;       // seconds a PIR stays HIGH after motion
-  const SERVO_SPEED = 110;    // degrees / second
-  const CAM_FOV = 50;         // camera field of view in degrees
-  const RANGE = 300;          // detection range in px
-  // ----------------------------------------------
+  const SENSORS = [                      // same order and angles as the firmware
+    { name: "Sensor 1", angle: 0 },
+    { name: "Sensor 2", angle: 120 },
+    { name: "Sensor 3", angle: 60 },
+  ];
+  const OFFSET = 30;                     // servo 0° drawn at 30° so 0/60/120 sit centered in the room
+  const HALF_ZONE = 30;                  // each PIR covers ±30° around its preset
+  const PIR_HOLD = 0.9;                  // seconds a PIR stays HIGH after motion
+  const SERVO_SPEED = 60 / 0.13;         // MG996R: ~0.13 s per 60°
+  const CAM_FOV = 50;
+  const RANGE = 300;
 
   const cam = { x: W / 2, y: H - 22 };
-  const zoneW = (SWEEP_MAX - SWEEP_MIN) / PIR_COUNT;
-  const pir = new Array(PIR_COUNT).fill(0);   // remaining hold time
-  let servo = 90, target = 90, owner = null;   // owner = index of PIR in control
-  const posOf = (i) => SWEEP_MIN + zoneW * (i + 0.5);   // fixed servo angle for zone i
-  const nameOf = (i) => `PIR ${PIR_COUNT - i}`;          // i runs right→left; PIR 1 = left
+  const hold = SENSORS.map(() => 0);
+  const active = SENSORS.map(() => false);
+  let owner = -1, servo = 0, target = 0;
   let person = { x: W / 2, y: 120 }, prev = { ...person };
   let mouse = null, t = 0, last = performance.now();
 
@@ -288,103 +304,98 @@ document.querySelectorAll("section[id]").forEach((s) => navObs.observe(s));
 
   const rad = (d) => (d * Math.PI) / 180;
   const angleOf = (p) => (Math.atan2(cam.y - p.y, p.x - cam.x) * 180) / Math.PI;
-  // canvas arc angles: our 0° = right, 90° = up  →  canvas angle = -deg
   const arc = (r, a0, a1) => { ctx.beginPath(); ctx.moveTo(cam.x, cam.y); ctx.arc(cam.x, cam.y, r, -rad(a1), -rad(a0)); ctx.closePath(); };
+  const centerOf = (s) => s.angle + OFFSET;
 
   function step(now) {
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now; t += dt;
 
-    // person: follow cursor, otherwise wander (with pauses to show PIR limits)
     prev = { ...person };
-    if (mouse) {
-      person = mouse;
-    } else {
-      const walking = (t % 9) < 6.5;
-      if (walking) {
-        const k = t * 0.55;
-        person = { x: W / 2 + Math.sin(k) * 200, y: 150 + Math.sin(k * 1.7) * 60 };
-      }
+    if (mouse) person = mouse;
+    else if ((t % 9) < 6.5) {
+      const k = t * 0.55;
+      person = { x: W / 2 + Math.sin(k) * 200, y: 150 + Math.sin(k * 1.7) * 60 };
     }
     const speed = Math.hypot(person.x - prev.x, person.y - prev.y) / (dt || 1 / 60);
     const pAng = angleOf(person);
     const pDist = Math.hypot(person.x - cam.x, person.y - cam.y);
 
-    // PIRs
-    for (let i = 0; i < PIR_COUNT; i++) {
-      const a0 = SWEEP_MIN + i * zoneW, a1 = a0 + zoneW;
-      const inZone = pAng >= a0 && pAng < a1 && pDist < RANGE;
-      if (inZone && speed > 20) pir[i] = PIR_HOLD;
-      else pir[i] = Math.max(0, pir[i] - dt);
-    }
-    // ownership: release when the owner's signal drops, then the most recent trigger takes over
-    if (owner !== null && pir[owner] <= 0) owner = null;
-    if (owner === null) {
-      let best = -1;
-      pir.forEach((h, i) => { if (h > 0 && (best < 0 || h > pir[best])) best = i; });
-      if (best >= 0) owner = best;
-    }
-    if (owner !== null) target = posOf(owner);
+    // read PIRs and run the firmware's loop() logic
+    SENSORS.forEach((s, i) => {
+      const inZone = Math.abs(pAng - centerOf(s)) < HALF_ZONE && pDist < RANGE;
+      hold[i] = inZone && speed > 20 ? PIR_HOLD : Math.max(0, hold[i] - dt);
+      const motion = hold[i] > 0;
+      if (motion && !active[i]) {
+        active[i] = true;
+        if (owner === -1) { owner = i; target = s.angle; }
+      } else if (!motion && active[i]) {
+        active[i] = false;
+        if (owner === i) {
+          owner = -1;
+          const j = active.findIndex(Boolean);
+          if (j >= 0) { owner = j; target = SENSORS[j].angle; }
+        }
+      }
+    });
+
     const diff = target - servo;
     servo += Math.sign(diff) * Math.min(Math.abs(diff), SERVO_SPEED * dt);
 
     draw(pAng, pDist);
-    elPir.textContent = [...pir].reverse().map((h) => (h > 0 ? "1" : "0")).join(" ");
+    elPir.textContent = hold.map((h) => (h > 0 ? "1" : "0")).join(" ");
     elServo.textContent = `${servo.toFixed(0)}°`;
-    elOwner.textContent = owner === null ? "—" : nameOf(owner);
+    elOwner.textContent = owner === -1 ? "—" : SENSORS[owner].name;
     requestAnimationFrame(step);
   }
 
   function draw(pAng, pDist) {
     ctx.clearRect(0, 0, W, H);
-
-    // range rings
     ctx.strokeStyle = "rgba(127,216,255,0.12)";
     ctx.lineWidth = 1;
-    for (let r = 75; r <= RANGE; r += 75) {
-      ctx.beginPath(); ctx.arc(cam.x, cam.y, r, Math.PI, 0); ctx.stroke();
-    }
+    for (let r = 75; r <= RANGE; r += 75) { ctx.beginPath(); ctx.arc(cam.x, cam.y, r, Math.PI, 0); ctx.stroke(); }
 
-    // PIR zones
-    for (let i = 0; i < PIR_COUNT; i++) {
-      const a0 = SWEEP_MIN + i * zoneW, a1 = a0 + zoneW;
-      arc(RANGE, a0, a1);
-      ctx.fillStyle = pir[i] > 0 ? `rgba(255,209,102,${0.1 + 0.22 * (pir[i] / PIR_HOLD)})` : "rgba(127,216,255,0.03)";
+    // PIR regions
+    SENSORS.forEach((s, i) => {
+      const c = centerOf(s);
+      arc(RANGE, c - HALF_ZONE, c + HALF_ZONE);
+      ctx.fillStyle = hold[i] > 0 ? `rgba(255,209,102,${0.1 + 0.22 * (hold[i] / PIR_HOLD)})` : "rgba(127,216,255,0.03)";
       ctx.fill();
       ctx.strokeStyle = "rgba(127,216,255,0.35)";
       ctx.setLineDash([5, 5]); ctx.stroke(); ctx.setLineDash([]);
-      const mid = rad(a0 + zoneW / 2);
-      ctx.fillStyle = pir[i] > 0 ? "#ffd166" : "#7f9fbd";
-      ctx.font = "12px 'IBM Plex Mono', monospace";
+      const a = rad(c);
+      const lx = cam.x + Math.cos(a) * RANGE * 0.82, ly = cam.y - Math.sin(a) * RANGE * 0.82;
       ctx.textAlign = "center";
-      ctx.fillText(i === owner ? `${nameOf(i)} ★` : nameOf(i), cam.x + Math.cos(mid) * (RANGE + 0) * 0.86, cam.y - Math.sin(mid) * RANGE * 0.86);
-    }
+      ctx.fillStyle = i === owner ? "#ffd166" : hold[i] > 0 ? "#ffd166" : "#7f9fbd";
+      ctx.font = "12px 'IBM Plex Mono', monospace";
+      ctx.fillText(i === owner ? `${s.name} ★` : s.name, lx, ly);
+      ctx.font = "10px 'IBM Plex Mono', monospace";
+      ctx.fillText(`servo ${s.angle}°`, lx, ly + 14);
 
-    // fixed camera positions (one per zone)
-    for (let i = 0; i < PIR_COUNT; i++) {
-      const a = rad(posOf(i));
+      // preset tick
       ctx.beginPath();
       ctx.moveTo(cam.x + Math.cos(a) * 34, cam.y - Math.sin(a) * 34);
       ctx.lineTo(cam.x + Math.cos(a) * 46, cam.y - Math.sin(a) * 46);
       ctx.strokeStyle = i === owner ? "#ffd166" : "rgba(127,216,255,0.6)";
       ctx.lineWidth = 3; ctx.stroke(); ctx.lineWidth = 1;
-    }
+    });
 
     // camera FOV cone
-    const inFov = Math.abs(pAng - servo) <= CAM_FOV / 2 && pDist < RANGE + 40;
+    const view = servo + OFFSET;
+    const inFov = Math.abs(pAng - view) <= CAM_FOV / 2 && pDist < RANGE + 40;
     const grad = ctx.createRadialGradient(cam.x, cam.y, 0, cam.x, cam.y, RANGE);
     grad.addColorStop(0, inFov ? "rgba(110,242,176,0.45)" : "rgba(127,216,255,0.4)");
     grad.addColorStop(1, "rgba(127,216,255,0)");
-    arc(RANGE, servo - CAM_FOV / 2, servo + CAM_FOV / 2);
+    arc(RANGE, view - CAM_FOV / 2, view + CAM_FOV / 2);
     ctx.fillStyle = grad; ctx.fill();
     ctx.strokeStyle = "#7fd8ff"; ctx.beginPath();
-    ctx.moveTo(cam.x, cam.y); ctx.lineTo(cam.x + Math.cos(rad(servo)) * RANGE, cam.y - Math.sin(rad(servo)) * RANGE);
+    ctx.moveTo(cam.x, cam.y); ctx.lineTo(cam.x + Math.cos(rad(view)) * RANGE, cam.y - Math.sin(rad(view)) * RANGE);
     ctx.setLineDash([2, 6]); ctx.stroke(); ctx.setLineDash([]);
 
     // camera body
     ctx.save();
     ctx.translate(cam.x, cam.y);
-    ctx.rotate(-rad(servo) + Math.PI / 2);
+    ctx.rotate(-rad(view) + Math.PI / 2);
     ctx.fillStyle = "#0b2545"; ctx.strokeStyle = "#7fd8ff"; ctx.lineWidth = 2;
     ctx.fillRect(-14, -10, 28, 20); ctx.strokeRect(-14, -10, 28, 20);
     ctx.fillStyle = "#7fd8ff"; ctx.fillRect(-5, -16, 10, 6);
@@ -395,7 +406,6 @@ document.querySelectorAll("section[id]").forEach((s) => navObs.observe(s));
     ctx.fillStyle = inFov ? "#6ef2b0" : "#ff7a7a"; ctx.fill();
     ctx.beginPath(); ctx.arc(person.x, person.y, 15, 0, Math.PI * 2);
     ctx.strokeStyle = inFov ? "rgba(110,242,176,0.5)" : "rgba(255,122,122,0.5)"; ctx.lineWidth = 1.5; ctx.stroke();
-
     ctx.fillStyle = inFov ? "#6ef2b0" : "#ff7a7a";
     ctx.font = "11px 'IBM Plex Mono', monospace";
     ctx.textAlign = "left";
@@ -404,3 +414,25 @@ document.querySelectorAll("section[id]").forEach((s) => navObs.observe(s));
 
   requestAnimationFrame(step);
 })();
+
+/* ---------- Light syntax highlighting for the firmware code blocks ---------- */
+document.querySelectorAll("pre.code code").forEach((el) => {
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const KW = /\b(const|int|float|bool|void|struct|unsigned|long|for|if|else|return|break|true|false|size_t|uint8_t|char)\b/;
+  const re = /(\/\/.*$)|("(?:[^"\\]|\\.)*")|(#include)|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_]\w*)\b/gm;
+  const src = el.textContent;
+  let out = "", last = 0, m;
+  while ((m = re.exec(src))) {
+    out += esc(src.slice(last, m.index));
+    const [tok, com, str, inc, num, word] = m;
+    if (com) out += `<span class="c-com">${esc(tok)}</span>`;
+    else if (str) out += `<span class="c-str">${esc(tok)}</span>`;
+    else if (inc) out += `<span class="c-kw">${esc(tok)}</span>`;
+    else if (num) out += `<span class="c-num">${tok}</span>`;
+    else if (KW.test(word)) out += `<span class="c-kw">${tok}</span>`;
+    else if (src[re.lastIndex] === "(") out += `<span class="c-fn">${tok}</span>`;
+    else out += tok;
+    last = re.lastIndex;
+  }
+  el.innerHTML = out + esc(src.slice(last));
+});

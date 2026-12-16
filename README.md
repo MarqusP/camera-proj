@@ -1,6 +1,6 @@
-# PIR-Guided Camera Tracker: Project Site
+# Panopters Camera Tracking
 
-Documentation site for an ESP32-CAM + PIR + servo person-tracking camera with custom 3D-printed parts.
+Project site for Panopters Camera Tracking, an ME 480 final project by Group 18 (Ameena Majeed, David Rodriguez-Huerta, Nathan Yonas, Sindhu Jain).
 Plain HTML/CSS/JS, no build step.
 
 ## Preview locally
